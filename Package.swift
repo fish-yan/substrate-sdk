@@ -12,7 +12,7 @@ let package = Package(
             targets: ["SubstrateSdk"]),
     ],
     dependencies: [
-        .package(path: "LocalPackages/Crypto-iOS"),
+        .package(url: "https://github.com/fish-yan/Crypto-iOS", exact: "0.0.1"),
         .package(url: "https://github.com/novasamatech/Operation-iOS", exact: "2.1.2"),
         .package(url: "https://github.com/ashleymills/Reachability.swift", exact: "5.2.4"),
         .package(url: "https://github.com/daltoniam/Starscream.git", exact: "3.1.2"),
