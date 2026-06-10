@@ -2,34 +2,56 @@ import Foundation
 import Starscream
 
 extension WebSocketEngine: WebSocketDelegate {
-    public func websocketDidConnect(socket _: WebSocketClient) {
+    public func websocketDidConnect(socket: WebSocketClient) {
         mutex.lock()
+        defer { mutex.unlock() }
+
+        guard isCurrentConnection(socket) else {
+            logger?.debug("(\(chainName):\(selectedURL)) Ignoring connect event from stale socket")
+            return
+        }
+
         handleConnectedEvent()
-        mutex.unlock()
     }
 
-    public func websocketDidDisconnect(socket _: WebSocketClient, error: Error?) {
+    public func websocketDidDisconnect(socket: WebSocketClient, error: Error?) {
         mutex.lock()
+        defer { mutex.unlock() }
+
+        guard isCurrentConnection(socket) else {
+            logger?.debug("(\(chainName):\(selectedURL)) Ignoring disconnect event from stale socket")
+            return
+        }
 
         if let error = error {
             handleErrorEvent(error)
         } else {
             handleDisconnectedEvent(reason: "connection disconnected", code: CloseCode.normal.rawValue)
         }
-
-        mutex.unlock()
     }
 
-    public func websocketDidReceiveMessage(socket _: WebSocketClient, text: String) {
+    public func websocketDidReceiveMessage(socket: WebSocketClient, text: String) {
         mutex.lock()
+        defer { mutex.unlock() }
+
+        guard isCurrentConnection(socket) else {
+            logger?.debug("(\(chainName):\(selectedURL)) Ignoring text event from stale socket")
+            return
+        }
+
         handleTextEvent(string: text)
-        mutex.unlock()
     }
 
-    public func websocketDidReceiveData(socket _: WebSocketClient, data: Data) {
+    public func websocketDidReceiveData(socket: WebSocketClient, data: Data) {
         mutex.lock()
+        defer { mutex.unlock() }
+
+        guard isCurrentConnection(socket) else {
+            logger?.debug("(\(chainName):\(selectedURL)) Ignoring data event from stale socket")
+            return
+        }
+
         handleBinaryEvent(data: data)
-        mutex.unlock()
     }
 
     private func handleCancelled() {
@@ -37,7 +59,7 @@ extension WebSocketEngine: WebSocketDelegate {
 
         switch state {
         case .connecting:
-            forceConnectionReset()
+            resetConnection()
 
             let attempt = reconnectionAttempts[selectedURL] ?? 0
             scheduleReconnectionOrDisconnect(attempt + 1)
@@ -46,7 +68,7 @@ extension WebSocketEngine: WebSocketDelegate {
 
             pingScheduler.cancel()
 
-            forceConnectionReset()
+            resetConnection()
             scheduleReconnectionOrDisconnect(1)
 
             notify(
@@ -71,7 +93,7 @@ extension WebSocketEngine: WebSocketDelegate {
 
             pingScheduler.cancel()
 
-            connection.disconnect()
+            resetConnection()
             startConnecting(0)
 
             notify(
@@ -79,7 +101,7 @@ extension WebSocketEngine: WebSocketDelegate {
                 error: JSONRPCEngineError.unknownError
             )
         case .connecting:
-            forceConnectionReset()
+            resetConnection()
 
             let attempt = reconnectionAttempts[selectedURL] ?? 0
             scheduleReconnectionOrDisconnect(attempt + 1)
@@ -190,8 +212,6 @@ extension WebSocketEngine: SchedulerDelegate {
     private func handlePing(scheduler _: SchedulerProtocol) {
         schedulePingIfNeeded()
 
-        connection.callbackQueue.async {
-            self.sendPing()
-        }
+        sendPing()
     }
 }

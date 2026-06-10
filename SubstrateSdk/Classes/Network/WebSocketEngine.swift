@@ -150,7 +150,7 @@ public final class WebSocketEngine {
 
     deinit {
         connection.delegate = nil
-        connection.forceDisconnect()
+        connection.disconnect(forceTimeout: nil, closeCode: CloseCode.goingAway.rawValue)
 
         reconnectionScheduler.cancel()
         pingScheduler.cancel()
@@ -214,7 +214,7 @@ public final class WebSocketEngine {
             let cancelledRequests = resetInProgress()
 
             if force {
-                forceConnectionReset()
+                resetConnection()
             } else {
                 connection.disconnect(forceTimeout: nil, closeCode: CloseCode.goingAway.rawValue)
             }
@@ -230,14 +230,14 @@ public final class WebSocketEngine {
         case .connecting:
             state = .notConnected(url: selectedURL)
 
-            forceConnectionReset()
+            resetConnection()
 
             logger?.debug("(\(chainName):\(selectedURL)) Cancel socket connection")
 
         case .waitingReconnection:
             state = .notConnected(url: selectedURL)
 
-            forceConnectionReset()
+            resetConnection()
             reconnectionScheduler.cancel()
 
             logger?.debug("(\(chainName):\(selectedURL)) Cancel reconnection scheduler due to disconnection")
@@ -329,17 +329,21 @@ extension WebSocketEngine {
         }
     }
 
-    func forceConnectionReset() {
-        connection.delegate = nil
-        connection.forceDisconnect()
-
+    func resetConnection() {
+        let previousConnection = connection
+        previousConnection.delegate = nil
         connection = connectionFactory.createConnection(
             for: selectedURL,
             processingQueue: processingQueue,
             connectionTimeout: connectionTimeout
         )
-
         connection.delegate = self
+
+        previousConnection.disconnect(forceTimeout: nil, closeCode: CloseCode.goingAway.rawValue)
+    }
+
+    func isCurrentConnection(_ socket: WebSocketClient) -> Bool {
+        (socket as AnyObject) === (connection as AnyObject)
     }
 
     func resetInProgress() -> [JSONRPCRequest] {
@@ -711,9 +715,8 @@ extension WebSocketEngine {
     func switchNode() -> Int {
         logger?.warning("(\(chainName):\(selectedURL)) Switching node urls...")
 
-        connection.delegate = nil
-        connection.forceDisconnect()
-
+        let previousConnection = connection
+        previousConnection.delegate = nil
         selectedURLIndex = (selectedURLIndex + 1) % urls.count
         connection = connectionFactory.createConnection(
             for: selectedURL,
@@ -722,6 +725,7 @@ extension WebSocketEngine {
         )
 
         connection.delegate = self
+        previousConnection.disconnect(forceTimeout: nil, closeCode: CloseCode.goingAway.rawValue)
 
         let actualAttempt = (reconnectionAttempts[selectedURL] ?? 0) + 1
 
